@@ -9,8 +9,7 @@ const store = {
 const fmtT = (t) => (t == null ? '' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`);
 const ytUrl = (p) => `https://www.youtube.com/watch?v=${p.yt}${p.t != null ? `&t=${p.t}s` : ''}`;
 const ytThumb = (id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
-// 精确的点按坐标导航；大致位置的点按名字搜，避免把人带到区中心
-const gmaps = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.exact ? `${p.lat},${p.lng}` : `${p.name_ko || p.name_en} ${p.addr || ''}`.trim())}`;
+const gmaps = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([p.name_ko || p.name_en, p.addr].filter(Boolean).join(' '))}`; // 按店名+地址搜，打开的是带名字、照片、评价的地点卡，不是一个光秃秃的坐标
 
 let DATA = null, map = null, current = null;
 const unlocked = {}; // unitId -> places[]
