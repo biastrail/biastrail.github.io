@@ -71,7 +71,7 @@ function renderPanel(u) {
   const left = unlocked[u.id] ? 0 : u.total - u.free.length;
   $('panel').hidden = false;
   $('panelBody').innerHTML = `<div class="unit-h">${esc(u.name)} · ${u.total}</div>`
-    + open.map((p, i) => `<button class="row" data-p="${i}">${p.yt ? `<img class="thumb" loading="lazy" src="${ytThumb(p.yt)}" alt="">` : `<span class="thumb"></span>`}<span style="min-width:0"><div class="t">${esc(p.name_en)}</div><div class="s">${esc(p.what)}</div></span></button>`).join('')
+    + open.map((p, i) => `<button class="row" data-p="${i}">${p.yt ? `<img class="thumb" loading="lazy" src="${ytThumb(p.yt)}" alt="">` : `<span class="thumb"></span>`}<span style="min-width:0;flex:1"><div class="t">${esc(p.name_en)}</div><div class="s">${esc(p.what)}</div></span></button>`).join('')
     + (left > 0 ? `<button class="lockrow" data-unlock>🔒 ${left} more ${esc(u.name)} places</button>` : '');
 }
 function selectUnit(u) {
@@ -105,6 +105,16 @@ function findUnit(q) {
   return DATA.units.find((u) => [u.name, ...u.aliases].some((a) => a.toLowerCase().includes(q) || q.includes(a.toLowerCase())));
 }
 
+// ── 拍视频用：?demo=search|map|card0|lock 直接打开到某个画面（不影响正常访问）──
+function runDemo() {
+  const d = new URLSearchParams(location.search).get('demo'); if (!d || !current) return;
+  if (d === 'search') { $('q').value = current.name; $('panel').hidden = true; }
+  if (d === 'map') $('panel').hidden = true;
+  if (d.startsWith('card')) { const p = placesOf(current)[+d.slice(4) || 0]; map.jumpTo({ center: [p.lng, p.lat - 0.004], zoom: 14.5 }); showPlace(p); }
+  if (d === 'lock') showUnlock(current);
+  setTimeout(() => { window.__ready = true; }, 2500); // 等底图瓦片画完
+}
+
 // ── 启动 ─────────────────────────────────────────
 async function start() {
   DATA = await (await fetch('data/units.json', { cache: 'no-store' })).json();
@@ -118,6 +128,7 @@ async function start() {
   map.on('click', 'locked-dots', () => showUnlock(current));
   for (const l of ['open-dots', 'locked-dots']) { map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; }); }
   mapReady = true; if (current) drawUnit(current);
+  runDemo();
   });
 
   for (const u of DATA.units) await tryUnlock(u.id);
