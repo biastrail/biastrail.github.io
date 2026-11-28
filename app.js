@@ -137,6 +137,12 @@ async function start() {
   const first = DATA.units.find((u) => u.id === (justUnlocked || new URLSearchParams(location.search).get('u') || store.get('bt_last'))) || DATA.units[0];
   selectUnit(first);
   if (justUnlocked) toast(`Unlocked · all ${first.total} ${first.name} places`);
+  // 付款后跳回 ?paid=<单位>：解锁链接在 Dodo 交付的文件和收据邮件里（不放进网页，防止被抄）
+  const paid = new URLSearchParams(location.search).get('paid');
+  if (paid && !unlocked[paid]) {
+    const pu = DATA.units.find((x) => x.id === paid);
+    openSheet(`<div class="big">Thank you!</div><div class="big-l">Your ${esc(pu ? pu.name : '')} unlock link is in your receipt email and on the payment success page. Open it on this device to see every place.</div>`);
+  }
 
   $('chips').addEventListener('click', (e) => { const b = e.target.closest('[data-u]'); if (b) selectUnit(DATA.units.find((u) => u.id === b.dataset.u)); });
   $('panelBody').addEventListener('click', (e) => {
