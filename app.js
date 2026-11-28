@@ -1,0 +1,141 @@
+// Bias Trail — 静态地图站。数据：data/units.json（免费部分）+ data/<id>.pack（付费部分，AES-GCM 加密）。
+// 付款后 Creem 跳回 /#unlock=<unitId>.<key>，key 存在本机 localStorage，用来解密 pack。
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const fmtT = (t) => (t == null ? '' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`);
+const ytUrl = (p) => `https://www.youtube.com/watch?v=${p.yt}${p.t != null ? `&t=${p.t}s` : ''}`;
+const ytThumb = (id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+// 精确的点按坐标导航；大致位置的点按名字搜，避免把人带到区中心
+const gmaps = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.exact ? `${p.lat},${p.lng}` : `${p.name_ko || p.name_en} ${p.addr || ''}`.trim())}`;
+
+let DATA = null, map = null, current = null;
+const unlocked = {}; // unitId -> places[]
+
+function toast(msg) {
+  const el = $('toast'); el.textContent = msg; el.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 2600);
+}
+
+// ── 解锁 ─────────────────────────────────────────
+const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+async function decryptPack(unitId, keyStr) {
+  const raw = b64((await (await fetch(`data/${unitId}.pack`, { cache: 'no-store' })).text()).trim());
+  const key = await crypto.subtle.importKey('raw', b64(keyStr), 'AES-GCM', false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12) }, key, raw.slice(12));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+async function tryUnlock(unitId) {
+  const keys = store.get('bt_keys') || {};
+  if (!keys[unitId] || unlocked[unitId]) return !!unlocked[unitId];
+  try { unlocked[unitId] = await decryptPack(unitId, keys[unitId]); return true; }
+  catch { delete keys[unitId]; store.set('bt_keys', keys); return false; }
+}
+async function readUnlockHash() {
+  const m = location.hash.match(/^#unlock=([a-z0-9-]+)\.([A-Za-z0-9_-]+)$/);
+  if (!m) return null;
+  const keys = store.get('bt_keys') || {}; keys[m[1]] = m[2]; store.set('bt_keys', keys);
+  history.replaceState(null, '', location.pathname + location.search);
+  return (await tryUnlock(m[1])) ? m[1] : null;
+}
+
+// ── 地图 ─────────────────────────────────────────
+function placesOf(u) { return unlocked[u.id] ? [...u.free, ...unlocked[u.id]] : u.free; }
+function geo(features) { return { type: 'FeatureCollection', features }; }
+let mapReady = false;
+function drawUnit(u) {
+  if (!mapReady) return; // 底图还没加载完：列表先出来，地图好了再画点
+  const open = placesOf(u);
+  const lockedLeft = unlocked[u.id] ? [] : u.lockedDots;
+  map.getSource('open').setData(geo(open.map((p, i) => ({ type: 'Feature', id: i, properties: { i, exact: p.exact ? 1 : 0 }, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } }))));
+  map.getSource('locked').setData(geo(lockedLeft.map((c) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } }))));
+  // 精确的点实心；大致位置的点空心，不冒充精确
+  map.setPaintProperty('open-dots', 'circle-color', ['case', ['==', ['get', 'exact'], 1], u.color, '#ffffff']);
+  map.setPaintProperty('open-dots', 'circle-stroke-color', ['case', ['==', ['get', 'exact'], 1], '#ffffff', u.color]);
+  const pts = [...open.map((p) => [p.lng, p.lat]), ...lockedLeft];
+  if (pts.length) {
+    const b = pts.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(pts[0], pts[0]));
+    map.fitBounds(b, { padding: { top: 170, bottom: innerWidth < 860 ? innerHeight * 0.48 : 40, left: innerWidth < 860 ? 30 : 420, right: 30 }, maxZoom: 13, duration: 900 });
+  }
+}
+
+// ── 界面 ─────────────────────────────────────────
+function renderChips() {
+  $('chips').innerHTML = DATA.units.map((u) => `<button class="chip" data-u="${u.id}" aria-pressed="${current?.id === u.id}"><span class="dot" style="background:${u.color}"></span>${esc(u.name)}</button>`).join('');
+}
+function renderPanel(u) {
+  const open = placesOf(u);
+  const left = unlocked[u.id] ? 0 : u.total - u.free.length;
+  $('panel').hidden = false;
+  $('panelBody').innerHTML = `<div class="unit-h">${esc(u.name)} · ${u.total}</div>`
+    + open.map((p, i) => `<button class="row" data-p="${i}">${p.yt ? `<img class="thumb" loading="lazy" src="${ytThumb(p.yt)}" alt="">` : `<span class="thumb"></span>`}<span style="min-width:0"><div class="t">${esc(p.name_en)}</div><div class="s">${esc(p.what)}</div></span></button>`).join('')
+    + (left > 0 ? `<button class="lockrow" data-unlock>🔒 ${left} more ${esc(u.name)} places</button>` : '');
+}
+function selectUnit(u) {
+  current = u; renderChips(); drawUnit(u); renderPanel(u);
+  store.set('bt_last', u.id);
+}
+function openSheet(html) { $('sheetBody').innerHTML = html; $('sheet').hidden = false; }
+function closeSheet() { $('sheet').hidden = true; }
+function showPlace(p) {
+  openSheet(`${p.yt ? `<img class="card-img" src="${ytThumb(p.yt)}" alt="">` : ''}
+    <div class="card-t">${esc(p.name_en)}</div>
+    ${p.name_ko ? `<div class="card-ko">${esc(p.name_ko)}</div>` : ''}
+    ${p.exact ? '' : `<div class="card-ko">Approximate area${p.addr ? ' · ' + esc(p.addr) : ''}</div>`}
+    <div class="card-what">${esc(p.what)}</div>
+    <div class="btns">
+      ${p.yt ? `<a class="btn primary" target="_blank" rel="noopener" href="${ytUrl(p)}">▶ Watch${p.t != null ? ' at ' + fmtT(p.t) : ''}</a>` : p.src ? `<a class="btn primary" target="_blank" rel="noopener" href="${esc(p.src)}">Source</a>` : ''}
+      <a class="btn" target="_blank" rel="noopener" href="${gmaps(p)}">Directions</a>
+    </div>`);
+}
+function showUnlock(u) {
+  const left = u.total - u.free.length;
+  const ready = !!u.checkout;
+  openSheet(`<div class="big">${left}</div>
+    <div class="big-l">more ${esc(u.name)} places</div>
+    <a class="cta" ${ready ? `href="${esc(u.checkout)}"` : 'aria-disabled="true"'}>Unlock all · ${esc(u.price)} once</a>`);
+}
+
+// ── 搜索 ─────────────────────────────────────────
+function findUnit(q) {
+  q = q.trim().toLowerCase(); if (!q) return null;
+  return DATA.units.find((u) => [u.name, ...u.aliases].some((a) => a.toLowerCase().includes(q) || q.includes(a.toLowerCase())));
+}
+
+// ── 启动 ─────────────────────────────────────────
+async function start() {
+  DATA = await (await fetch('data/units.json', { cache: 'no-store' })).json();
+  map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty', center: [127.8, 36.4], zoom: 6.2, attributionControl: { compact: true } });
+  map.on('load', () => {
+  map.addSource('open', { type: 'geojson', data: geo([]) });
+  map.addSource('locked', { type: 'geojson', data: geo([]) });
+  map.addLayer({ id: 'locked-dots', type: 'circle', source: 'locked', paint: { 'circle-radius': 5, 'circle-color': '#b8b2c2', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } });
+  map.addLayer({ id: 'open-dots', type: 'circle', source: 'open', paint: { 'circle-radius': 7, 'circle-color': '#6d3cff', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
+  map.on('click', 'open-dots', (e) => showPlace(placesOf(current)[e.features[0].properties.i]));
+  map.on('click', 'locked-dots', () => showUnlock(current));
+  for (const l of ['open-dots', 'locked-dots']) { map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; }); }
+  mapReady = true; if (current) drawUnit(current);
+  });
+
+  for (const u of DATA.units) await tryUnlock(u.id);
+  const justUnlocked = await readUnlockHash();
+  const first = DATA.units.find((u) => u.id === (justUnlocked || new URLSearchParams(location.search).get('u') || store.get('bt_last'))) || DATA.units[0];
+  selectUnit(first);
+  if (justUnlocked) toast(`Unlocked · all ${first.total} ${first.name} places`);
+
+  $('chips').addEventListener('click', (e) => { const b = e.target.closest('[data-u]'); if (b) selectUnit(DATA.units.find((u) => u.id === b.dataset.u)); });
+  $('panelBody').addEventListener('click', (e) => {
+    if (e.target.closest('[data-unlock]')) return showUnlock(current);
+    const r = e.target.closest('[data-p]'); if (!r) return;
+    const p = placesOf(current)[+r.dataset.p];
+    if (mapReady) map.flyTo({ center: [p.lng, p.lat], zoom: 15, duration: 700 });
+    showPlace(p);
+  });
+  $('q').addEventListener('input', (e) => { const u = findUnit(e.target.value); if (u && u !== current) selectUnit(u); });
+  $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet') || e.target.closest('[data-close]')) closeSheet(); });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+}
+start();
