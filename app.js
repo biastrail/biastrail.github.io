@@ -117,7 +117,7 @@ function runDemo() {
 // ── 启动 ─────────────────────────────────────────
 async function start() {
   DATA = await (await fetch('data/units.json', { cache: 'no-store' })).json();
-  map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty', center: [127.8, 36.4], zoom: 6.2, attributionControl: { compact: true } });
+  map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty', center: [40, 28], zoom: 1.2, attributionControl: { compact: true } });
   map.on('load', () => {
   map.addSource('open', { type: 'geojson', data: geo([]) });
   map.addSource('locked', { type: 'geojson', data: geo([]) });
