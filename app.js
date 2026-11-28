@@ -35,7 +35,7 @@ async function tryUnlock(unitId) {
   catch { delete keys[unitId]; store.set('bt_keys', keys); return false; }
 }
 async function readUnlockHash() {
-  const m = location.hash.match(/^#unlock=([a-z0-9-]+)\.([A-Za-z0-9_-]+)$/);
+  const m = location.hash.match(/^#unlock=([a-z0-9-]+)\.([A-Za-z0-9_-]{20,})/); // Creem 跳回时可能在后面追加参数，只认前缀
   if (!m) return null;
   const keys = store.get('bt_keys') || {}; keys[m[1]] = m[2]; store.set('bt_keys', keys);
   history.replaceState(null, '', location.pathname + location.search);
@@ -129,6 +129,7 @@ async function start() {
   for (const l of ['open-dots', 'locked-dots']) { map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; }); }
   mapReady = true; if (current) drawUnit(current);
   runDemo();
+  if (window.startFilm) setTimeout(window.startFilm, 300);
   });
 
   for (const u of DATA.units) await tryUnlock(u.id);
