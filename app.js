@@ -94,7 +94,10 @@ function drawUnit(u) {
   // 精确的点实心；大致位置的点空心，不冒充精确
   map.setPaintProperty('open-dots', 'circle-color', ['case', ['==', ['get', 'exact'], 1], u.color, '#ffffff']);
   map.setPaintProperty('open-dots', 'circle-stroke-color', ['case', ['==', ['get', 'exact'], 1], '#ffffff', u.color]);
-  const pts = [...open.map((p) => [p.lng, p.lat]), ...lockedLeft];
+  let pts = [...open.map((p) => [p.lng, p.lat]), ...lockedLeft];
+  // 打开先看韩国（视频里刚看完首尔，一进来找不到会懵）；多数点在韩国时只框韩国，海外的点往外拖就能看到
+  const kr = pts.filter(([x, y]) => x > 124 && x < 132 && y > 33 && y < 39);
+  if (kr.length >= pts.length / 2) pts = kr;
   if (pts.length) {
     const b = pts.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(pts[0], pts[0]));
     map.fitBounds(b, { padding: { top: 170, bottom: innerWidth < 860 ? innerHeight * 0.48 : 40, left: innerWidth < 860 ? 30 : 420, right: 30 }, maxZoom: 13, duration: 900 });

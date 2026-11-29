@@ -59,3 +59,4 @@ a{color:inherit}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .row>span{min-width:0;flex:1}
 #panelBody{overflow-x:hidden}
+.row>span.thumb{flex:none;width:72px}
