@@ -11,6 +11,30 @@ const ytUrl = (p) => `https://www.youtube.com/watch?v=${p.yt}${p.t != null ? `&t
 const ytThumb = (id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
 const gmaps = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([p.name_ko || p.name_en, p.addr].filter(Boolean).join(' '))}`; // 按店名+地址搜，打开的是带名字、照片、评价的地点卡，不是一个光秃秃的坐标
 
+// ── 漏斗统计 ─────────────────────────────────────
+// 用 Zoe 自己的 Tiny Hanzi PostHog 项目（672245，不是公司的），app=biastrail-web 区分；无 SDK、不建人物档案。
+// 漏斗：bt_page_view → bt_unit_selected → bt_place_opened → bt_unlock_opened → bt_checkout_clicked → bt_paid_return → bt_unlocked
+// 视频简介链接带 ?src=tiktok_v1 这类来源；本地预览、拍摄模式（demo/film）标 env=test，看数据时剔除。
+const PH_KEY = 'phc_sSisXsh3gXBNSZwCDwoRRTyADEJ8aNpsE7HQEt9oUXRJ', PH_HOST = 'https://us.i.posthog.com';
+const qs = new URLSearchParams(location.search);
+const anonId = (() => { try { let v = localStorage.getItem('bt_anon'); if (!v) { v = 'web-' + (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now()); localStorage.setItem('bt_anon', v); } return v; } catch { return 'web-' + Math.random().toString(36).slice(2); } })();
+const ua = navigator.userAgent;
+const baseProps = {
+  app: 'biastrail-web',
+  src: (qs.get('src') || qs.get('utm_source') || store.get('bt_src') || 'direct').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40) || 'direct',
+  inapp: /musical_ly|BytedanceWebview|TikTok/i.test(ua) ? 'tiktok' : /Instagram/i.test(ua) ? 'instagram' : /FBAN|FBAV/i.test(ua) ? 'facebook' : 'none',
+  os: /iPhone|iPad|iPod/.test(ua) ? 'ios' : /Android/.test(ua) ? 'android' : 'other',
+  lang: navigator.language || '',
+  ...(/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || qs.has('demo') || qs.has('film') || window.startFilm ? { env: 'test' } : {}),
+};
+if (qs.get('src') || qs.get('utm_source')) store.set('bt_src', baseProps.src); // 首次来源记住，付款跳回时还能对上
+function track(event, props = {}) {
+  const body = JSON.stringify({ api_key: PH_KEY, event, distinct_id: anonId, properties: { ...baseProps, ...props, $current_url: location.origin + location.pathname, $referrer: document.referrer || '$direct', $process_person_profile: false } });
+  let sent = false;
+  try { sent = navigator.sendBeacon && navigator.sendBeacon(PH_HOST + '/i/v0/e/', new Blob([body], { type: 'text/plain' })); } catch {}
+  if (!sent) { try { fetch(PH_HOST + '/i/v0/e/', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain' }, body }).catch(() => {}); } catch {} }
+}
+
 let DATA = null, map = null, current = null;
 const unlocked = {}; // unitId -> places[]
 
@@ -73,13 +97,15 @@ function renderPanel(u) {
     + open.map((p, i) => `<button class="row" data-p="${i}">${p.yt ? `<img class="thumb" loading="lazy" src="${ytThumb(p.yt)}" alt="">` : `<span class="thumb"></span>`}<span style="min-width:0;flex:1"><div class="t">${esc(p.name_en)}</div><div class="s">${esc(p.what)}</div></span></button>`).join('')
     + (left > 0 ? `<button class="lockrow" data-unlock>🔒 ${left} more ${esc(u.name)} places</button>` : '');
 }
-function selectUnit(u) {
+function selectUnit(u, via) {
+  if (via) track('bt_unit_selected', { unit: u.id, via });
   current = u; renderChips(); drawUnit(u); renderPanel(u);
   store.set('bt_last', u.id);
 }
 function openSheet(html) { $('sheetBody').innerHTML = html; $('sheet').hidden = false; }
 function closeSheet() { $('sheet').hidden = true; }
 function showPlace(p) {
+  track('bt_place_opened', { unit: current?.id, place: p.name_en, free: !unlocked[current?.id] });
   openSheet(`${p.yt ? `<img class="card-img" src="${ytThumb(p.yt)}" alt="">` : ''}
     <div class="card-t">${esc(p.name_en)}</div>
     ${p.name_ko ? `<div class="card-ko">${esc(p.name_ko)}</div>` : ''}
@@ -90,12 +116,13 @@ function showPlace(p) {
       <a class="btn" target="_blank" rel="noopener" href="${gmaps(p)}">Directions</a>
     </div>`);
 }
-function showUnlock(u) {
+function showUnlock(u, via) {
+  track('bt_unlock_opened', { unit: u.id, via: via || 'other' });
   const left = u.total - u.free.length;
   const ready = !!u.checkout;
   openSheet(`<div class="big">${left}</div>
     <div class="big-l">more ${esc(u.name)} places</div>
-    <a class="cta" ${ready ? `href="${esc(u.checkout)}"` : 'aria-disabled="true"'}>Unlock all · ${esc(u.price)} once</a>`);
+    <a class="cta" data-checkout="${u.id}" ${ready ? `href="${esc(u.checkout)}"` : 'aria-disabled="true"'}>Unlock all · ${esc(u.price)} once</a>`);
 }
 
 // ── 搜索 ─────────────────────────────────────────
@@ -110,7 +137,7 @@ function runDemo() {
   if (d === 'search') { $('q').value = current.name; $('panel').hidden = true; }
   if (d === 'map') $('panel').hidden = true;
   if (d.startsWith('card')) { const p = placesOf(current)[+d.slice(4) || 0]; map.jumpTo({ center: [p.lng, p.lat - 0.004], zoom: 14.5 }); showPlace(p); }
-  if (d === 'lock') showUnlock(current);
+  if (d === 'lock') showUnlock(current, 'demo');
   setTimeout(() => { window.__ready = true; }, 2500); // 等底图瓦片画完
 }
 
@@ -124,35 +151,38 @@ async function start() {
   map.addLayer({ id: 'locked-dots', type: 'circle', source: 'locked', paint: { 'circle-radius': 5, 'circle-color': '#b8b2c2', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } });
   map.addLayer({ id: 'open-dots', type: 'circle', source: 'open', paint: { 'circle-radius': 7, 'circle-color': '#6d3cff', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
   map.on('click', 'open-dots', (e) => showPlace(placesOf(current)[e.features[0].properties.i]));
-  map.on('click', 'locked-dots', () => showUnlock(current));
+  map.on('click', 'locked-dots', () => showUnlock(current, 'dot'));
   for (const l of ['open-dots', 'locked-dots']) { map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; }); }
   mapReady = true; if (current) drawUnit(current);
   runDemo();
   if (window.startFilm) setTimeout(window.startFilm, 300);
   });
 
+  track('bt_page_view');
   for (const u of DATA.units) await tryUnlock(u.id);
   const justUnlocked = await readUnlockHash();
   const first = DATA.units.find((u) => u.id === (justUnlocked || new URLSearchParams(location.search).get('u') || store.get('bt_last'))) || DATA.units[0];
   selectUnit(first);
+  if (justUnlocked) track('bt_unlocked', { unit: justUnlocked });
   if (justUnlocked) toast(`Unlocked · all ${first.total} ${first.name} places`);
   // 付款后跳回 ?paid=<单位>：解锁链接在 Dodo 交付的文件和收据邮件里（不放进网页，防止被抄）
   const paid = new URLSearchParams(location.search).get('paid');
+  if (paid) track('bt_paid_return', { unit: paid, already: !!unlocked[paid] });
   if (paid && !unlocked[paid]) {
     const pu = DATA.units.find((x) => x.id === paid);
     openSheet(`<div class="big">Thank you!</div><div class="big-l">Your ${esc(pu ? pu.name : '')} unlock link is in your receipt email and on the payment success page. Open it on this device to see every place.</div>`);
   }
 
-  $('chips').addEventListener('click', (e) => { const b = e.target.closest('[data-u]'); if (b) selectUnit(DATA.units.find((u) => u.id === b.dataset.u)); });
+  $('chips').addEventListener('click', (e) => { const b = e.target.closest('[data-u]'); if (b) selectUnit(DATA.units.find((u) => u.id === b.dataset.u), 'chip'); });
   $('panelBody').addEventListener('click', (e) => {
-    if (e.target.closest('[data-unlock]')) return showUnlock(current);
+    if (e.target.closest('[data-unlock]')) return showUnlock(current, 'list');
     const r = e.target.closest('[data-p]'); if (!r) return;
     const p = placesOf(current)[+r.dataset.p];
     if (mapReady) map.flyTo({ center: [p.lng, p.lat], zoom: 15, duration: 700 });
     showPlace(p);
   });
-  $('q').addEventListener('input', (e) => { const u = findUnit(e.target.value); if (u && u !== current) selectUnit(u); });
-  $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet') || e.target.closest('[data-close]')) closeSheet(); });
+  $('q').addEventListener('input', (e) => { const u = findUnit(e.target.value); if (u && u !== current) selectUnit(u, 'search'); });
+  $('sheet').addEventListener('click', (e) => { const c = e.target.closest('[data-checkout]'); if (c && c.getAttribute('href')) track('bt_checkout_clicked', { unit: c.dataset.checkout }); if (e.target === $('sheet') || e.target.closest('[data-close]')) closeSheet(); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
 }
 start();
