@@ -221,6 +221,16 @@ async function start() {
   render();
   if (just) { track('bt_unlocked', { unit: just }); toast(L.unlocked(S.unit.total, uName(S.unit))); }
   const paid = qs.get('paid'); if (paid) track('bt_paid_return', { unit: paid, already: !!unlocked[paid] });
+  // 截图用（?demo=1&m=Jimin&k=eat&area=…&saved=1&view=map&p=<name_en>&nav=1）：直接打开到某个画面，统计里标 env=test
+  if (qs.has('demo')) {
+    if (qs.get('m')) S.member = qs.get('m'); if (qs.get('k')) S.kind = qs.get('k'); if (qs.get('area')) S.area = qs.get('area');
+    if (qs.get('fav')) { qs.get('fav').split('|').forEach((k) => favs.add(k)); }
+    if (qs.has('saved')) S.saved = true;
+    if (qs.get('view') === 'map') { S.view = 'map'; $('mapView').hidden = false; }
+    render();
+    const dp = qs.get('p') && allPlaces().find((x) => x.name_en === qs.get('p'));
+    if (dp) { openDetail(dp, dp._u); if (qs.get('scroll')) setTimeout(() => { $('detailBody').scrollTop = +qs.get('scroll'); }, 300); if (qs.has('nav')) navSheet(dp); }
+  }
 
   document.body.addEventListener('click', (e) => {
     const t = e.target;
