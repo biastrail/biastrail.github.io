@@ -1,6 +1,21 @@
 // Bias Trail — 静态地图站。数据：data/units.json（免费部分）+ data/<id>.pack（付费部分，AES-GCM 加密）。
 // 付款后 Creem 跳回 /#unlock=<unitId>.<key>，key 存在本机 localStorage，用来解密 pack。
 const $ = (id) => document.getElementById(id);
+// 中文界面（11-29：抖音来的流量要看得懂）：浏览器语言是中文、或 ?lang=zh 时切中文；地点名和说明用 data/zh.json 翻好的 name_zh / what_zh
+const ZH = new URLSearchParams(location.search).get('lang') === 'zh' || (!new URLSearchParams(location.search).get('lang') && /^zh/i.test(navigator.language || ''));
+const UNIT_ZH = { mysinful: '我的有罪之人' };
+const L = ZH ? {
+  search: '搜你的团或剧', approx: '大致位置', watch: '▶ 看视频', at: (t) => ` · 从 ${t} 开始`, source: '来源', dir: '导航',
+  more: (n, u) => `🔒 还有 ${n} 个${u}打卡地`, moreBig: (u) => `个${u}打卡地还没解锁`, cta: (pr) => `全部解锁 · ${pr} 一次买断`,
+  unlocked: (n, u) => `已解锁 · 全部 ${n} 个${u}打卡地`, title: 'Bias Trail — 爱豆去过的地方，一搜就有',
+} : {
+  search: 'Search your group or drama', approx: 'Approximate area', watch: '▶ Watch', at: (t) => ' at ' + t, source: 'Source', dir: 'Directions',
+  more: (n, u) => `🔒 ${n} more ${u} places`, moreBig: (u) => `more ${u} places`, cta: (pr) => `Unlock all · ${pr} once`,
+  unlocked: (n, u) => `Unlocked · all ${n} ${u} places`, title: null,
+};
+const uName = (u) => (ZH && UNIT_ZH[u.id]) || u.name;
+const pName = (p) => (ZH && p.name_zh) || p.name_en;
+const pWhat = (p) => (ZH && p.what_zh) || p.what;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
@@ -9,7 +24,8 @@ const store = {
 const fmtT = (t) => (t == null ? '' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`);
 const ytUrl = (p) => `https://www.youtube.com/watch?v=${p.yt}${p.t != null ? `&t=${p.t}s` : ''}`;
 const ytThumb = (id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
-const gmaps = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([p.name_ko || p.name_en, p.addr].filter(Boolean).join(' '))}`; // 按店名+地址搜，打开的是带名字、照片、评价的地点卡，不是一个光秃秃的坐标
+const gmaps0 = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([p.name_ko || p.name_en, p.addr].filter(Boolean).join(' '))}`; // 按店名+地址搜，打开的是带名字、照片、评价的地点卡，不是一个光秃秃的坐标
+const gmaps = (p) => (ZH && (p.country || 'KR') === 'KR') ? `https://map.naver.com/p/search/${encodeURIComponent([p.name_ko || p.name_en, p.addr].filter(Boolean).join(' '))}` : gmaps0(p);
 
 // ── 漏斗统计 ─────────────────────────────────────
 // 用 Zoe 自己的 Tiny Hanzi PostHog 项目（672245，不是公司的），app=biastrail-web 区分；无 SDK、不建人物档案。
@@ -87,15 +103,15 @@ function drawUnit(u) {
 
 // ── 界面 ─────────────────────────────────────────
 function renderChips() {
-  $('chips').innerHTML = DATA.units.map((u) => `<button class="chip" data-u="${u.id}" aria-pressed="${current?.id === u.id}"><span class="dot" style="background:${u.color}"></span>${esc(u.name)}</button>`).join('');
+  $('chips').innerHTML = DATA.units.map((u) => `<button class="chip" data-u="${u.id}" aria-pressed="${current?.id === u.id}"><span class="dot" style="background:${u.color}"></span>${esc(uName(u))}</button>`).join('');
 }
 function renderPanel(u) {
   const open = placesOf(u);
   const left = unlocked[u.id] ? 0 : u.total - u.free.length;
   $('panel').hidden = false;
-  $('panelBody').innerHTML = `<div class="unit-h">${esc(u.name)} · ${u.total}</div>`
-    + open.map((p, i) => `<button class="row" data-p="${i}">${p.yt ? `<img class="thumb" loading="lazy" src="${ytThumb(p.yt)}" alt="">` : `<span class="thumb"></span>`}<span style="min-width:0;flex:1"><div class="t">${esc(p.name_en)}</div><div class="s">${esc(p.what)}</div></span></button>`).join('')
-    + (left > 0 ? `<button class="lockrow" data-unlock>🔒 ${left} more ${esc(u.name)} places</button>` : '');
+  $('panelBody').innerHTML = `<div class="unit-h">${esc(uName(u))} · ${u.total}</div>`
+    + open.map((p, i) => `<button class="row" data-p="${i}">${p.yt ? `<img class="thumb" loading="lazy" src="${ytThumb(p.yt)}" alt="">` : `<span class="thumb"></span>`}<span style="min-width:0;flex:1"><div class="t">${esc(pName(p))}</div><div class="s">${esc(pWhat(p))}</div></span></button>`).join('')
+    + (left > 0 ? `<button class="lockrow" data-unlock>${esc(L.more(left, uName(u)))}</button>` : '');
 }
 function selectUnit(u, via) {
   if (via) track('bt_unit_selected', { unit: u.id, via });
@@ -107,13 +123,13 @@ function closeSheet() { $('sheet').hidden = true; }
 function showPlace(p) {
   track('bt_place_opened', { unit: current?.id, place: p.name_en, free: !unlocked[current?.id] });
   openSheet(`${p.yt ? `<img class="card-img" src="${ytThumb(p.yt)}" alt="">` : ''}
-    <div class="card-t">${esc(p.name_en)}</div>
+    <div class="card-t">${esc(pName(p))}</div>
     ${p.name_ko ? `<div class="card-ko">${esc(p.name_ko)}</div>` : ''}
-    ${p.exact ? '' : `<div class="card-ko">Approximate area${p.addr ? ' · ' + esc(p.addr) : ''}</div>`}
-    <div class="card-what">${esc(p.what)}</div>
+    ${p.exact ? '' : `<div class="card-ko">${L.approx}${p.addr ? ' · ' + esc(p.addr) : ''}</div>`}
+    <div class="card-what">${esc(pWhat(p))}</div>
     <div class="btns">
-      ${p.yt ? `<a class="btn primary" target="_blank" rel="noopener" href="${ytUrl(p)}">▶ Watch${p.t != null ? ' at ' + fmtT(p.t) : ''}</a>` : p.src ? `<a class="btn primary" target="_blank" rel="noopener" href="${esc(p.src)}">Source</a>` : ''}
-      <a class="btn" target="_blank" rel="noopener" href="${gmaps(p)}">Directions</a>
+      ${p.yt ? `<a class="btn primary" target="_blank" rel="noopener" href="${ytUrl(p)}">${L.watch}${p.t != null ? L.at(fmtT(p.t)) : ''}</a>` : p.src ? `<a class="btn primary" target="_blank" rel="noopener" href="${esc(p.src)}">${L.source}</a>` : ''}
+      <a class="btn" target="_blank" rel="noopener" href="${gmaps(p)}">${L.dir}</a>
     </div>`);
 }
 function showUnlock(u, via) {
@@ -121,8 +137,8 @@ function showUnlock(u, via) {
   const left = u.total - u.free.length;
   const ready = !!u.checkout;
   openSheet(`<div class="big">${left}</div>
-    <div class="big-l">more ${esc(u.name)} places</div>
-    <a class="cta" data-checkout="${u.id}" ${ready ? `href="${esc(u.checkout)}"` : 'aria-disabled="true"'}>Unlock all · ${esc(u.price)} once</a>`);
+    <div class="big-l">${esc(L.moreBig(uName(u)))}</div>
+    <a class="cta" data-checkout="${u.id}" ${ready ? `href="${esc(u.checkout)}"` : 'aria-disabled="true"'}>${esc(L.cta(u.price))}</a>`);
 }
 
 // ── 搜索 ─────────────────────────────────────────
@@ -143,6 +159,7 @@ function runDemo() {
 
 // ── 启动 ─────────────────────────────────────────
 async function start() {
+  if (ZH) { document.documentElement.lang = 'zh-CN'; $('q').placeholder = L.search; document.title = L.title; }
   DATA = await (await fetch('data/units.json', { cache: 'no-store' })).json();
   map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty', center: [40, 28], zoom: 1.2, attributionControl: { compact: true } });
   map.on('load', () => {
@@ -164,7 +181,7 @@ async function start() {
   const first = DATA.units.find((u) => u.id === (justUnlocked || new URLSearchParams(location.search).get('u') || store.get('bt_last'))) || DATA.units[0];
   selectUnit(first);
   if (justUnlocked) track('bt_unlocked', { unit: justUnlocked });
-  if (justUnlocked) toast(`Unlocked · all ${first.total} ${first.name} places`);
+  if (justUnlocked) toast(L.unlocked(first.total, uName(first)));
   // 付款后跳回 ?paid=<单位>：解锁链接在 Dodo 交付的文件和收据邮件里（不放进网页，防止被抄）
   const paid = new URLSearchParams(location.search).get('paid');
   if (paid) track('bt_paid_return', { unit: paid, already: !!unlocked[paid] });
