@@ -38,7 +38,7 @@ const ua = navigator.userAgent;
 const baseProps = {
   app: 'biastrail-web',
   src: (qs.get('src') || qs.get('utm_source') || store.get('bt_src') || 'direct').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40) || 'direct',
-  inapp: /musical_ly|BytedanceWebview|TikTok/i.test(ua) ? 'tiktok' : /Instagram/i.test(ua) ? 'instagram' : /FBAN|FBAV/i.test(ua) ? 'facebook' : 'none',
+  inapp: /aweme|douyin/i.test(ua) ? 'douyin' : /musical_ly|BytedanceWebview|TikTok/i.test(ua) ? 'tiktok' : /Instagram/i.test(ua) ? 'instagram' : /FBAN|FBAV/i.test(ua) ? 'facebook' : 'none',
   os: /iPhone|iPad|iPod/.test(ua) ? 'ios' : /Android/.test(ua) ? 'android' : 'other',
   lang: navigator.language || '',
   ...(/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || qs.has('demo') || qs.has('film') || window.startFilm ? { env: 'test' } : {}),
