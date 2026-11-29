@@ -4,30 +4,36 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Bias Trail — every place your idol has been</title>
-<meta name="description" content="A map of the real places K-pop idols and K-drama stars have been, each linked to the exact second in the video.">
+<meta name="description" content="The real places K-pop idols have eaten, filmed and walked — with the photo of them there, so you can go too.">
 <meta property="og:title" content="Bias Trail — every place your idol has been">
-<meta property="og:description" content="Search your group. Every spot on one map, linked to the exact second in the video.">
+<meta property="og:description" content="Pick your bias. See where they ate, filmed and walked — and go there too.">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="map"></div>
-
+<!-- 11-29 重做：照 Jeo.onggg 的小工具（2 万赞）——照片卡片墙为主、按成员/类别/区域筛、杂志式详情卡、收藏、导航 App 选择；地图是切换视图 -->
 <header class="top">
-  <div class="brand">Bias Trail</div>
-  <label class="search">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <input id="q" type="search" autocomplete="off" placeholder="Search your group or drama">
-  </label>
-  <div id="chips" class="chips"></div>
+  <div class="bar">
+    <div class="brand">Bias Trail</div>
+    <button id="favBtn" class="iconbtn" aria-pressed="false" aria-label="Saved">♡ <span id="favN"></span></button>
+    <button id="viewBtn" class="iconbtn" aria-label="Map">🗺</button>
+  </div>
+  <div id="units" class="chips units"></div>
+  <div id="members" class="chips members"></div>
+  <div class="filters">
+    <div id="kinds" class="seg"></div>
+    <select id="area" aria-label="Area"></select>
+  </div>
 </header>
 
-<section id="panel" class="panel" hidden>
-  <div class="grab"></div>
-  <div id="panelBody"></div>
-</section>
+<main id="grid" class="grid"></main>
+<div id="mapView" class="mapview" hidden><div id="map"></div></div>
+
+<div id="detail" class="detail" hidden>
+  <div class="detail-scroll" id="detailBody"></div>
+</div>
 
 <div id="sheet" class="sheet" hidden>
   <div class="sheet-card" role="dialog" aria-modal="true">
@@ -40,6 +46,5 @@
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="app.js"></script>
-<script>if (location.search.indexOf('film') > -1) document.write('<script src="film.js"><\/script>');</script>
 </body>
 </html>
